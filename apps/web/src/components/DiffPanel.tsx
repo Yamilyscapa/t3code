@@ -22,6 +22,7 @@ import {
   Columns2Icon,
   FlaskConicalOffIcon,
   FolderTreeIcon,
+  WaypointsIcon,
   PilcrowIcon,
   Rows3Icon,
   TextWrapIcon,
@@ -67,6 +68,7 @@ import { isWorkspaceImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import { ChatMarkdownAssetImage } from "./chat/ChatMarkdownMedia";
 import { workspaceAssetResource } from "./files/filePreviewMode";
 import { useHideTestFiles } from "./diffs/useHideTestFiles";
+import { ChangeGraphView } from "./diffs/ChangeGraphView";
 import { useRenderedAppearance } from "../hooks/useTheme";
 import { useStableCallback } from "../hooks/useStableCallback";
 import {
@@ -159,6 +161,11 @@ const NO_GIT_REPOSITORIES: ReturnType<typeof threadChangedRepositories> = Object
 const NO_TURN_DIFF_SECTIONS: ReadonlyArray<TurnDiffSection> = [];
 const EMPTY_FILE_TREE_ENTRIES: ReturnType<typeof diffFileTreeEntries> = [];
 const DIFF_FILE_TREE_STORAGE_KEY = "t3code.diffFileTreeOpen";
+const DIFF_GRAPH_STORAGE_KEY = "t3code.diffGraphOpen";
+
+function joinRepositoryPath(root: string, filePath: string): string {
+  return root.endsWith("/") ? `${root}${filePath}` : `${root}/${filePath}`;
+}
 
 const EMPTY_COLLAPSED_DIFF_FILE_KEYS: ReadonlySet<string> = new Set();
 
@@ -311,6 +318,7 @@ export default function DiffPanel({
     Schema.Boolean,
   );
   const [hideTestFiles, setHideTestFiles] = useHideTestFiles();
+  const [graphOpen, setGraphOpen] = useLocalStorage(DIFF_GRAPH_STORAGE_KEY, false, Schema.Boolean);
   const [baseRefQuery, setBaseRefQuery] = useState("");
   const [baseRefPickerOpen, setBaseRefPickerOpen] = useState(false);
   const [scopeMenuOpen, setScopeMenuOpen] = useState(false);
@@ -1185,6 +1193,22 @@ export default function DiffPanel({
       </div>
     ) : null;
   };
+  // The graph reads whole files; a diff names them from its repository's folder.
+  const resolveGraphReadTarget = (filePath: string) => {
+    const repositoryFile = repositoryFileTarget(filePath);
+    if (repositoryFile?.cwd) return { cwd: repositoryFile.cwd, relativePath: repositoryFile.path };
+    if (!activeCwd) return null;
+    if (!diffPathRepositoryRoot || filePath.startsWith("/"))
+      return { cwd: activeCwd, relativePath: filePath };
+    return {
+      cwd: activeCwd,
+      relativePath: joinRepositoryPath(diffPathRepositoryRoot, filePath),
+    };
+  };
+  const openGraphFile = useStableCallback((filePath: string) => {
+    setGraphOpen(false);
+    revealDiffFile(filePath);
+  });
   const openDiffFile = (filePath: string) => {
     const repositoryFile = repositoryFileTarget(filePath);
     openDiffFilePrimaryAction({
@@ -1868,6 +1892,22 @@ export default function DiffPanel({
           <SharedTooltipTrigger
             render={
               <Toggle
+                aria-label={graphOpen ? gt`Show diff` : gt`Show dependency graph`}
+                variant="ghost"
+                size="sm"
+                pressed={graphOpen}
+                onPressedChange={(pressed) => setGraphOpen(Boolean(pressed))}
+              />
+            }
+            label={graphOpen ? gt`Show diff` : gt`Show dependency graph`}
+          >
+            <WaypointsIcon className="size-3.5" />
+          </SharedTooltipTrigger>
+        )}
+        {diffFileKeys.length > 0 && (
+          <SharedTooltipTrigger
+            render={
+              <Toggle
                 aria-label={fileTreeOpen ? gt`Hide file tree` : gt`Show file tree`}
                 variant="ghost"
                 size="sm"
@@ -1979,6 +2019,14 @@ export default function DiffPanel({
                   {gt`Show test files`}
                 </InlineButton>
               </div>
+            ) : graphOpen && (lazySource || renderablePatch?.kind === "files") ? (
+              <ChangeGraphView
+                files={codeViewFiles}
+                environmentId={activeThread?.environmentId ?? null}
+                scopeKey={collapseScopeKey ?? reviewSectionId}
+                resolveReadTarget={resolveGraphReadTarget}
+                onOpenFile={openGraphFile}
+              />
             ) : (lazySource || renderablePatch?.kind === "files") && !workerPoolReady ? (
               <DiffPanelLoadingState label={selectedPatchLoadingLabel} />
             ) : lazySource || renderablePatch?.kind === "files" ? (

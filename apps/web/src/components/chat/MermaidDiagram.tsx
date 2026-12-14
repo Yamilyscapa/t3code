@@ -223,9 +223,12 @@ function diagramImageUrl(svg: SVGSVGElement): string {
 export function MermaidDiagram({
   source,
   onExpand,
+  zoom = false,
 }: {
   source: string;
-  onExpand: (imageUrl: string) => void;
+  onExpand?: (imageUrl: string) => void;
+  /** Pan and zoom in place, for diagrams too large to read scaled down to fit. */
+  zoom?: boolean;
 }) {
   const gt = useGT();
   const [, setAttempt] = useState(0);
@@ -242,7 +245,7 @@ export function MermaidDiagram({
     const mounted = load.pele.mount(container, trimmedSource, {
       links: false,
       images: false,
-      zoom: false,
+      zoom,
       // Keep the author's direction; a wide diagram scales down to fit instead of turning vertical.
       autoDirection: false,
       ...(math ? { math, sanitize: sanitizeMathDiagramSvg } : { sanitize: sanitizeDiagramSvg }),
@@ -276,18 +279,26 @@ export function MermaidDiagram({
       data-markdown-copy={serializeCodeBlockToMarkdown(source, "mermaid")}
     >
       {renderError ? <DiagramError message={renderError} source={source} /> : null}
-      <button
-        type="button"
-        aria-label={gt`Expand diagram`}
-        hidden={renderError !== null}
-        className="block w-full cursor-zoom-in rounded-md focus-visible:outline-2 focus-visible:outline-ring"
-        onClick={(event) => {
-          const svg = event.currentTarget.querySelector("svg");
-          if (svg) onExpand(diagramImageUrl(svg));
-        }}
-      >
-        <span ref={mountDiagram} className="flex w-full justify-center" />
-      </button>
+      {zoom || !onExpand ? (
+        <span
+          ref={mountDiagram}
+          hidden={renderError !== null}
+          className="flex h-full w-full justify-center"
+        />
+      ) : (
+        <button
+          type="button"
+          aria-label={gt`Expand diagram`}
+          hidden={renderError !== null}
+          className="block w-full cursor-zoom-in rounded-md focus-visible:outline-2 focus-visible:outline-ring"
+          onClick={(event) => {
+            const svg = event.currentTarget.querySelector("svg");
+            if (svg) onExpand(diagramImageUrl(svg));
+          }}
+        >
+          <span ref={mountDiagram} className="flex w-full justify-center" />
+        </button>
+      )}
     </div>
   );
 }
