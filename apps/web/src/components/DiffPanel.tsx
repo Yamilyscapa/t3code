@@ -20,6 +20,7 @@ import {
   CheckIcon,
   ChevronDownIcon,
   Columns2Icon,
+  FileCodeIcon,
   FlaskConicalOffIcon,
   FolderTreeIcon,
   WaypointsIcon,
@@ -68,6 +69,8 @@ import { isWorkspaceImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import { ChatMarkdownAssetImage } from "./chat/ChatMarkdownMedia";
 import { workspaceAssetResource } from "./files/filePreviewMode";
 import { useHideTestFiles } from "./diffs/useHideTestFiles";
+import { useCodeOnly } from "./diffs/useCodeOnly";
+import { isReviewCodeFile } from "../lib/reviewFileKind";
 import { ChangeGraphView } from "./diffs/ChangeGraphView";
 import { useRenderedAppearance } from "../hooks/useTheme";
 import { useStableCallback } from "../hooks/useStableCallback";
@@ -318,6 +321,7 @@ export default function DiffPanel({
     Schema.Boolean,
   );
   const [hideTestFiles, setHideTestFiles] = useHideTestFiles();
+  const [codeOnly, setCodeOnly] = useCodeOnly();
   const [graphOpen, setGraphOpen] = useLocalStorage(DIFF_GRAPH_STORAGE_KEY, false, Schema.Boolean);
   const [baseRefQuery, setBaseRefQuery] = useState("");
   const [baseRefPickerOpen, setBaseRefPickerOpen] = useState(false);
@@ -1004,12 +1008,18 @@ export default function DiffPanel({
   const testFileCount = renderableFiles.filter((file) =>
     isTestChangedFile(resolveFileDiffPath(file)),
   ).length;
+  const nonCodeFileCount = renderableFiles.filter(
+    (file) => !isReviewCodeFile(resolveFileDiffPath(file)),
+  ).length;
   // Hiding is display-only: lazy loading indexes into the full list. A requested file stays visible.
   const isFileShown = (file: FileDiffMetadata) => {
     const path = resolveFileDiffPath(file);
-    return !hideTestFiles || path === selectedFilePath || !isTestChangedFile(path);
+    if (path === selectedFilePath) return true;
+    if (hideTestFiles && isTestChangedFile(path)) return false;
+    return !codeOnly || isReviewCodeFile(path);
   };
   const shownFileEntries = renderableFileEntries.filter(({ fileDiff }) => isFileShown(fileDiff));
+  const hiddenFileCount = renderableFileEntries.length - shownFileEntries.length;
   const shownFileKeys = shownFileEntries.map((file) => file.fileKey);
   const defaultCollapsedDiffFileKeys =
     !toolCallSelection && settings.diffFilesCollapsed
@@ -1888,6 +1898,32 @@ export default function DiffPanel({
             <FlaskConicalOffIcon className="size-3.5" />
           </SharedTooltipTrigger>
         )}
+        {nonCodeFileCount > 0 && (
+          <SharedTooltipTrigger
+            render={
+              <Toggle
+                aria-label={gt`Show code only`}
+                variant="ghost"
+                size="sm"
+                pressed={codeOnly}
+                onPressedChange={(pressed) => setCodeOnly(Boolean(pressed))}
+              />
+            }
+            label={
+              codeOnly
+                ? gt`${plural(
+                    { count: nonCodeFileCount },
+                    {
+                      one: part`Show ${{ count: nonCodeFileCount }} hidden docs or config file`,
+                      other: part`Show ${{ count: nonCodeFileCount }} hidden docs and config files`,
+                    },
+                  )}`
+                : gt`Show code only`
+            }
+          >
+            <FileCodeIcon className="size-3.5" />
+          </SharedTooltipTrigger>
+        )}
         {diffFileKeys.length > 0 && (
           <SharedTooltipTrigger
             render={
@@ -2004,19 +2040,24 @@ export default function DiffPanel({
                   </p>
                 </div>
               )
-            ) : shownFileEntries.length === 0 && testFileCount > 0 ? (
+            ) : shownFileEntries.length === 0 && hiddenFileCount > 0 ? (
               <div className="flex h-full flex-wrap items-center justify-center gap-2 px-3 py-2 text-xs text-muted-foreground/70">
                 <p>
                   {gt`${plural(
-                    { count: testFileCount },
+                    { count: hiddenFileCount },
                     {
-                      one: part`${{ count: testFileCount }} test file hidden`,
-                      other: part`${{ count: testFileCount }} test files hidden`,
+                      one: part`${{ count: hiddenFileCount }} file hidden`,
+                      other: part`${{ count: hiddenFileCount }} files hidden`,
                     },
                   )}`}
                 </p>
-                <InlineButton onClick={() => setHideTestFiles(false)}>
-                  {gt`Show test files`}
+                <InlineButton
+                  onClick={() => {
+                    setHideTestFiles(false);
+                    setCodeOnly(false);
+                  }}
+                >
+                  {gt`Show all files`}
                 </InlineButton>
               </div>
             ) : graphOpen && (lazySource || renderablePatch?.kind === "files") ? (
